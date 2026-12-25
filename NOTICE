@@ -1,0 +1,17 @@
+PepF3
+Derived from FeNNol, by Thomas Plé and contributors.
+Upstream source: https://github.com/FeNNol-tools/FeNNol
+Upstream publication: https://doi.org/10.1063/5.0217688
+License: GNU Lesser General Public License, version 3. See LICENSE and COPYING.
+
+Modified 2026-12-21. This independent distribution incorporates a local
+research branch (FeNNol-X), including unpublished changes to PERCET, training,
+preprocessing, ASE and molecular dynamics. It changes the Python namespace,
+public API, command names, model filenames, reference table packaging, examples
+and tests. It is not an official release of the upstream project.
+
+The original source checkout identified as 1e8bcf5834f14c4540763120b02162a18e22e385
+also contained uncommitted changes. That identifier alone does not describe
+the local research branch. The runtime reference tables in models/physics
+originate in the same source tree. No trained weights or training data are
+distributed with this source.

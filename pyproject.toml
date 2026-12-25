@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pepf3"
+version = "1.0.0"
+description = "JAX molecular force fields for peptide training, inference and simulation"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "LGPL-3.0-only"
+license-files = ["LICENSE", "COPYING", "NOTICE"]
+keywords = ["peptides", "molecular dynamics", "machine learning potentials", "jax"]
+dependencies = [
+  "jax>=0.8.2,<0.9", "flax>=0.12.2,<0.13", "numpy>=2", "scipy",
+  "numba", "sympy", "ase", "chex", "h5py", "msgpack", "pyyaml", "optax",
+]
+
+[project.optional-dependencies]
+train = ["torch", "tomlkit"]
+cuda = ["jax[cuda12]>=0.8.2,<0.9"]
+e3nn = ["e3nn-jax"]
+test = ["pytest>=8"]
+
+[project.scripts]
+pepf3-train = "pepf3.training.training:main"
+pepf3-md = "pepf3.md.dynamic:main"
+pepf3-inspect = "pepf3.models.inspect:main"
+pepf3-analyze = "pepf3.analyze:main"
+pepf3-import = "pepf3.checkpoint:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"pepf3.inference" = ["native/*.cu", "native/*.cc", "native/*.sh"]
+"pepf3.models.physics" = ["nlh_coeffs.dat", "ref_data_d3.npz"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

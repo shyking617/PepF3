@@ -1,0 +1,21 @@
+device: cpu
+system_name: water
+model_file: ../../models/pepf3-small.model
+xyz_input:
+  file: ../../examples/md/water.xyz
+  has_comment_line: true
+total_charge: 0
+additional_keys:
+  fidelity: 0
+  task: 0
+matmul_prec: highest
+random_seed: 42
+nsteps: 10
+dt[fs]: 0.5
+thermostat: LGV
+temperature: 300
+gamma: 1.0
+estimate_pressure: false
+tdump[ps]: 0.005
+nprint: 5
+nsummary: 10

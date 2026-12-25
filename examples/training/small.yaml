@@ -1,0 +1,324 @@
+# ============================================================
+# PERCET: Persistent Edge Representations for Conditioning Equivariant Transformers
+# Short-range graph_embed (3.5 A); long-range LODE on graph @ 7.5 A
+# lr1e-4 1e-4 3100 200 edge_dim:8 e:ebis:f=40:40:1000 th8 sh2 lc1
+# ============================================================
+device: cuda:0
+output_directory: runs/small/
+log_file: train.log
+print_timings: True
+
+training:
+  dspath:
+    - path: /path/to/fidelity_0.pkl
+      task_id: 0
+      fidelity: def2tzvppd
+    - path: /path/to/fidelity_1.pkl
+      task_id: 0
+      fidelity: def2tzvpd
+  batch_size: 128
+  max_epochs: 3300
+  nbatch_per_epoch: 1000
+  nbatch_per_validation: 50
+  validation_batches_per_task: true
+  final_full_validation: true
+  default_loss_type: mse
+
+  energy_terms: [nn_energies_mean, repulsion, coulomb]
+  print_stages_params: True
+
+  ema_decay: 0.99
+  metrics_ema_decay: 0.9
+
+  gpu_preprocessing: True
+  nblist_add_atoms: 200
+  nblist_mult_size: 1.2
+  nblist_add_neigh: 10
+
+  random_rotation: False
+
+  padder_add_sys: 20
+
+  weight_decay: 1.e-3
+  decay_targets: [
+      ".*/kernel",
+      ".*/bias",
+      ".*/weights",
+      ".*SpeciesEncoding.*",
+      "species_encoding",
+      "embedding/Wa.*",
+    ]
+
+  zero_nans: True
+  restore_scaling: 0.95
+
+  optimizer: adabelief
+  init_lr: 1.e-4
+  lr: 1.e-4
+  final_lr: 1.e-7
+  onecycle_epochs: 3100
+  peak_epoch: 200
+
+  metric_best: mae_smooth_tot
+  task_metrics: true
+  task_metrics_key: task
+
+  fidelity:
+    mode: auto
+
+  loss:
+    e:
+      key: etot_ensemble
+      ref: shifted_energy
+      weight: 20.0
+      energy_unit: ev
+      threshold: 10.
+      type: ensemble_crps
+      ensemble_axis: -1
+
+    e_pa:
+      key: etot_ensemble
+      ref: shifted_energy
+      weight: 0.0
+      train: false
+      validate: true
+      per_atom_validation: true
+      energy_unit: ev
+      type: ensemble_crps
+      ensemble_axis: -1
+
+    ebis:
+      key: etot_ensemble_bis
+      ref: shifted_energy
+      weight: 20.0
+      energy_unit: ev
+      threshold: 10.
+      type: ensemble_crps
+      ensemble_axis: -1
+
+    ebis_pa:
+      key: etot_ensemble_bis
+      ref: shifted_energy
+      weight: 0.0
+      train: false
+      validate: true
+      per_atom_validation: true
+      energy_unit: ev
+      type: ensemble_crps
+      ensemble_axis: -1
+
+    f:
+      key: forces
+      ref: forces
+      weight: 1000.
+      energy_unit: ev
+      threshold: 3
+
+
+model:
+  cutoff: 7.5
+  energy_unit: ev
+  num_heads: 1
+  task_key: task
+
+  preprocessing:
+    graph:
+      switch_params:
+        switch_type: hard
+    graph_embed:
+      module_name: GRAPH_FILTER
+      cutoff: 3.5
+      graph_key: graph_embed
+      parent_graph: graph
+      remove_hydrogens: False
+      switch_params:
+        switch_type: polynomial
+        p: 8.
+        trainable: True
+    block_indexer:
+      module_name: BLOCK_INDEXER
+      output_key: block_index
+      split_CNOPSSe: True
+
+  modules:
+    species_encoding:
+      module_name: species_encoding
+      encoding: electronic_structure
+      zmax: 86
+      trainable: False
+
+    species_embedding:
+      module_name: NEURAL_NET
+      neurons: [256,  &dim 176]
+      activation: &act swish
+      use_bias: True
+      input_key: species_encoding
+
+    static_charges:
+      module_name: charge_hypothesis
+      embedding_key: species_embedding
+      total_charge_key: total_charge
+      ncharges: &nc 32
+      mode: qeq
+
+    concat_charge:
+      module_name: concatenate
+      keys: [species_encoding, static_charges]
+      output_key: species_encoding
+
+    charge_embedding:
+      module_name: NEURAL_NET
+      neurons: [256, *dim]
+      activation: *act
+      input_key: species_encoding
+      output_key: species_embedding
+
+    # ============ PERCET: Persistent Edge Representations for Conditioning Equivariant Transformers ============
+    embedding:
+      module_name: PERCET
+      dim: *dim
+      lmax: 3
+      scal_heads: 8
+      tens_heads: 2
+      att_dim: 16
+      nlayers: 2
+      att_activation: swish
+      activation: swish
+      update_hidden: [352, *dim]
+      radial_basis:
+        dim: 16
+        basis: bessel
+        trainable: False
+      cg_invariant_lmax: 0
+      species_encoding: species_embedding
+      embedding_key: embedding
+      graph_key: graph_embed
+      block_index_key: block_index
+      ignore_parity: False
+
+      # --- persistent edge embedding ---
+      edge_dim: 8
+      edge_update_hidden: [64]
+      film_hidden: [32]
+      edge_embedding_key: edge_embedding
+
+      # --- global electronic-state FiLM ---
+      charge_film_hidden: [128]
+      total_charge_key: total_charge
+      batch_index_key: batch_index
+      natoms_key: natoms
+
+      # --- RaSTER-style LODE long range ---
+      graph_lode: graph
+      lmax_lode: 2
+      lode_rshort: 1.75
+      lode_dshort: 1.75
+      lode_extra_powers: [6, 8, 10]
+      lode_channels: 1
+
+    fidelity_tag:
+      module_name: FIDELITY_TAG_ENCODING
+      enabled: auto
+      dim: *dim
+      hidden_dims: [256]
+      activation: *act
+      fidelity_key: fidelity
+      output_key: fidelity_atom_embedding
+
+    fidelity_fusion:
+      module_name: FIDELITY_FUSION
+      enabled: auto
+      embedding_key: embedding
+      fidelity_key: fidelity_atom_embedding
+      output_key: embedding
+      mode: residual_concat
+      hidden_dims: [256]
+      activation: *act
+
+    nn_energies:
+      module_name: MULTI_HEAD_ENERGY
+      num_channels: *dim
+      num_heads: 1
+      output_dim: 64
+      activation: *act
+      use_bias: True
+      input_key: embedding
+      output_key: nn_energies
+      task_key: task
+      squeeze: False
+
+    nn_energies_stat:
+      module_name: ensemble_stat
+      key: nn_energies
+
+    nn_energies_bis:
+      module_name: MULTI_HEAD_ENERGY
+      num_channels: *dim
+      num_heads: 1
+      output_dim: 64
+      activation: *act
+      use_bias: True
+      input_key: embedding
+      output_key: nn_energies_bis
+      task_key: task
+      squeeze: False
+
+    repulsion:
+      module_name: repulsion_nlh
+      graph_key: graph_embed
+
+    reshape_repulsion:
+      module_name: reshape
+      key: repulsion
+      shape: [-1, 1]
+
+    coulomb_charges:
+      module_name: CHARGE_HYPOTHESIS
+      embedding_key: embedding
+      total_charge_key: total_charge
+      ncharges: 1
+      mode: qeq
+      squeeze: True
+      output_key: charges
+
+    coulomb:
+      module_name: COULOMB
+      graph_key: graph
+      charges_key: charges
+
+    reshape_coulomb:
+      module_name: reshape
+      key: coulomb
+      shape: [-1, 1]
+
+    sum_contributions:
+      module_name: add
+      keys: [nn_energies, repulsion, coulomb]
+      output_key: energies
+
+    sum_contributions_bis:
+      module_name: add
+      keys: [nn_energies_bis, repulsion, coulomb]
+      output_key: energies_bis
+
+    energies_bis_stat:
+      module_name: ensemble_stat
+      key: energies_bis
+
+    etot_ensemble:
+      module_name: scatter_system
+      key: energies
+      output_key: etot_ensemble
+
+    etot_stat:
+      module_name: ensemble_stat
+      key: etot_ensemble
+
+    etot_ensemble_bis:
+      module_name: scatter_system
+      key: energies_bis
+      output_key: etot_ensemble_bis
+
+    etot_stat_bis:
+      module_name: ensemble_stat
+      key: etot_ensemble_bis
